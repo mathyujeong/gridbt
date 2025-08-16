@@ -1,0 +1,676 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>유정쌤과 함께하는 매쓰전투함</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a36; --ink:#e6ecff; --muted:#a7b0d9;
+    --a:#6ac0ff; --b:#ff9db0; --good:#7ddc83; --bad:#ff6b6b; --grid:#2a355f;
+    --axis:#4d5aa8; --accent:#ffe08a;
+  }
+  html,body{height:100%; margin:0; background:var(--bg); color:var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Apple SD Gothic Neo", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;}
+  h1{font-size: clamp(20px, 3.3vw, 34px); margin: 14px 0 8px}
+  .app{max-width:1200px; margin:0 auto; padding:14px;}
+  .bar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px}
+  .pill{background:var(--panel); border:1px solid #253065; padding:8px 12px; border-radius:999px; font-weight:600}
+  .btn{cursor:pointer; border:1px solid #33407a; background:#17214a; color:var(--ink); padding:10px 12px; border-radius:12px; font-weight:700}
+  .btn:hover{filter:brightness(1.08)}
+  .btn:disabled{opacity:0.5; cursor:not-allowed}
+  .row{display:flex; gap:16px; flex-wrap:wrap}
+  .col{flex:1 1 360px; background:var(--panel); border:1px solid #23305e; border-radius:16px; padding:12px}
+  .title{display:flex; align-items:center; justify-content:space-between; margin-bottom:8px}
+  canvas{background:#0e1530; border-radius:12px; display:block; width:100%; height:auto; image-rendering:pixelated; border:1px solid #273364; touch-action:manipulation}
+  small{color:var(--muted)}
+  .controls{display:flex; gap:8px; flex-wrap:wrap; margin:8px 0}
+  .seg{display:flex; border:1px solid #33407a; border-radius:10px; overflow:hidden}
+  .seg button{all:unset; cursor:pointer; padding:8px 12px; background:#11183a; color:var(--ink); border-right:1px solid #33407a}
+  .seg button:last-child{border-right:none}
+  .seg button.active{background:#1a2555; color:var(--accent); font-weight:800}
+  .xy{display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap}
+  .xy .strip{display:flex; flex-direction:column; gap:6px; max-height:280px; overflow:auto; padding-right:4px}
+  .xy .lab{font-weight:800; margin-bottom:4px; color:var(--accent)}
+  .xy .strip button{all:unset; cursor:pointer; background:#121b44; border:1px solid #31407e; padding:8px 10px; border-radius:10px; min-width:42px; text-align:center; font-weight:700}
+  .xy .strip button.sel{outline:2px solid var(--accent);}
+  .legend{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0 0}
+  .dot{width:12px; height:12px; border-radius:50%; display:inline-block}
+  .a{background:var(--a)} .b{background:var(--b)} .hit{background:var(--good)} .miss{background:var(--bad)}
+  .log{max-height:200px; overflow:auto; background:#0c132b; border:1px solid #223066; border-radius:10px; padding:8px; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace}
+  .notice{background:#152158; border:1px solid #2b3a7a; padding:10px 12px; border-radius:10px; margin:8px 0}
+  /* Mobile D‑pad */
+  .padWrap{display:none; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px}
+  .pad{display:grid; grid-template-columns:60px 60px 60px; grid-template-rows:60px 60px 60px; gap:8px}
+  .pad button{width:60px; height:60px; font-size:18px; border-radius:14px}
+  .pad .blank{visibility:hidden}
+  .padSide{display:flex; gap:8px; flex-direction:column}
+  .padSide button{min-width:120px}
+  @media (max-width: 860px){
+    .padWrap{display:flex}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>⚓ 유정쌤과 함께하는 <span style="color:var(--accent)">매쓰전투함</span></h1>
+  <div class="bar">
+    <span class="pill">플레이어: <b>A 선수</b> vs <b>B 선수</b></span>
+    <span class="pill" id="phasePill">배치 단계 - <b id="turnLabel">A 선수</b> 차례</span>
+    <button class="btn" id="resetBtn">처음부터 다시</button>
+  </div>
+
+  <div class="row">
+    <div class="col">
+      <div class="title">
+        <div>배치/내 판 (현재: <b id="placePlayer">A</b>)</div>
+        <small>좌표: -5 ~ +5 (정수 격자점)</small>
+      </div>
+      <canvas id="board" width="520" height="520" tabindex="0" aria-label="배치판"></canvas>
+
+      <!-- Mobile friendly D‑pad for placement -->
+      <div class="padWrap" id="padWrap" aria-hidden="true">
+        <div class="pad">
+          <button class="blank" tabindex="-1"></button>
+          <button class="btn" id="padUp">↑</button>
+          <button class="blank" tabindex="-1"></button>
+          <button class="btn" id="padLeft">←</button>
+          <button class="btn" id="padPlace">✓</button>
+          <button class="btn" id="padRight">→</button>
+          <button class="blank" tabindex="-1"></button>
+          <button class="btn" id="padDown">↓</button>
+          <button class="blank" tabindex="-1"></button>
+        </div>
+        <div class="padSide">
+          <button class="btn" id="padRotate">가로/세로 전환</button>
+          <button class="btn" id="padDir">방향 +/− 전환</button>
+          <button class="btn" id="padUndo">되돌리기</button>
+          <button class="btn" id="padAuto">자동 배치</button>
+          <button class="btn" id="padDone">배치 완료</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="seg" id="orientSeg">
+          <button data-v="H" class="active">가로</button>
+          <button data-v="V">세로</button>
+        </div>
+        <div class="seg" id="dirSeg">
+          <button data-v="1" class="active">+방향</button>
+          <button data-v="-1">-방향</button>
+        </div>
+        <button class="btn" id="placeBtn" title="배치(Enter)">전투함 배치</button>
+        <button class="btn" id="undoBtn">되돌리기</button>
+        <button class="btn" id="autoBtn">자동 배치</button>
+        <button class="btn" id="doneBtn">배치 완료</button>
+      </div>
+      <small id="placeHelp">배치할 전투함 길이: <b id="nextLen">2</b> (총 5척: 2,3,4,5,6) · 팁: 좌표 클릭/터치로 시작점 지정 → D‑패드로 미세조정 → 체크 버튼으로 배치</small>
+      <div class="legend">
+        <span><span class="dot a"></span> A 전투함</span>
+        <span><span class="dot b"></span> B 전투함</span>
+        <span><span class="dot hit"></span> 명중</span>
+        <span><span class="dot miss"></span> 빗나감</span>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="title">
+        <div>공격(폭탄 투하) 판</div>
+        <small>각자 10번씩 공격</small>
+      </div>
+      <div class="notice" id="attackNotice">⚠️ 현재는 <b>배치 단계</b>입니다. 두 플레이어 모두 배치를 마치면 공격이 시작됩니다.</div>
+      <canvas id="attack" width="520" height="520"></canvas>
+      <div class="xy" id="xyControls" style="display:none">
+        <div class="strip" id="xStrip"><div class="lab">x</div></div>
+        <div class="strip" id="yStrip"><div class="lab">y</div></div>
+        <button class="btn" id="fireBtn">공격!</button>
+      </div>
+      <div class="controls">
+        <button class="btn" id="revealBtn" disabled>판 공개</button>
+      </div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(()=>{
+  // --- Game constants ---
+  const MIN = -5, MAX = 5; // inclusive
+  const SIZE = MAX - MIN + 1; // 11
+  const shipLens = [2,3,4,5,6];
+  const TOTAL_TURNS_EACH = 10;
+  const px = 520, pad = 30; // canvas size and inner padding
+
+  // --- State ---
+  const state = {
+    phase: "place", // "place" | "attack" | "done"
+    currentPlayer: "A",
+    placingIndex: 0, // index in shipLens
+    orient: "H",
+    dir: 1,
+    startCell: null, // {x,y} from last click on board
+    boards: { A: new Set(), B: new Set() }, // "x,y" strings for ship cells
+    ships: { A: [], B: [] }, // arrays of arrays of coords for reveal
+    attacks: { A: new Set(), B: new Set() }, // cells this player has attacked on opponent
+    hits: { A: 0, B: 0 },
+    turnsTaken: { A: 0, B: 0 },
+    revealed: false,
+  };
+
+  // --- DOM ---
+  const board = document.getElementById('board');
+  const attack = document.getElementById('attack');
+  const ctxB = board.getContext('2d');
+  const ctxA = attack.getContext('2d');
+  const orientSeg = document.getElementById('orientSeg');
+  const dirSeg = document.getElementById('dirSeg');
+  const placeBtn = document.getElementById('placeBtn');
+  const undoBtn = document.getElementById('undoBtn');
+  const autoBtn = document.getElementById('autoBtn');
+  const doneBtn = document.getElementById('doneBtn');
+  const nextLen = document.getElementById('nextLen');
+  const placePlayer = document.getElementById('placePlayer');
+  const phasePill = document.getElementById('phasePill');
+  const turnLabel = document.getElementById('turnLabel');
+  const placeHelp = document.getElementById('placeHelp');
+  const attackNotice = document.getElementById('attackNotice');
+  const xStrip = document.getElementById('xStrip');
+  const yStrip = document.getElementById('yStrip');
+  const fireBtn = document.getElementById('fireBtn');
+  const xyControls = document.getElementById('xyControls');
+  const log = document.getElementById('log');
+  const revealBtn = document.getElementById('revealBtn');
+  const resetBtn = document.getElementById('resetBtn');
+
+  const padWrap = document.getElementById('padWrap');
+  const padUp = document.getElementById('padUp');
+  const padDown = document.getElementById('padDown');
+  const padLeft = document.getElementById('padLeft');
+  const padRight = document.getElementById('padRight');
+  const padPlace = document.getElementById('padPlace');
+  const padRotate = document.getElementById('padRotate');
+  const padDir = document.getElementById('padDir');
+  const padUndo = document.getElementById('padUndo');
+  const padAuto = document.getElementById('padAuto');
+  const padDone = document.getElementById('padDone');
+
+  // --- Helpers ---
+  function key(x,y){ return `${x},${y}`; }
+  function parseKey(k){ const [x,y] = k.split(',').map(Number); return {x,y}; }
+  function other(p){ return p === "A" ? "B" : "A"; }
+
+  function gridToCanvas(x, y){
+    const cell = (px - pad*2) / (SIZE - 1); // distance between integer grid points
+    const cx = pad + (x - MIN) * cell;
+    const cy = pad + (MAX - y) * cell; // invert y (canvas top is 0)
+    return {cx, cy, cell};
+  }
+
+  function drawGrid(ctx, showAxis=true){
+    ctx.clearRect(0,0,px,px);
+    ctx.fillStyle = '#0e1530';
+    ctx.fillRect(0,0,px,px);
+
+    const {cell} = gridToCanvas(0,0);
+    // grid lines
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
+    ctx.lineWidth = 1;
+    for(let i=0;i<SIZE;i++){
+      const x = pad + i*cell;
+      const y = pad + i*cell;
+      // vertical
+      ctx.beginPath();
+      ctx.moveTo(x,pad);
+      ctx.lineTo(x,px-pad);
+      ctx.stroke();
+      // horizontal
+      ctx.beginPath();
+      ctx.moveTo(pad, pad + i*cell);
+      ctx.lineTo(px-pad, pad + i*cell);
+      ctx.stroke();
+    }
+
+    if(showAxis){
+      // axis lines x=0, y=0
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--axis').trim();
+      ctx.lineWidth = 2;
+      // y-axis (x=0)
+      const x0 = gridToCanvas(0,0).cx;
+      ctx.beginPath(); ctx.moveTo(x0,pad); ctx.lineTo(x0,px-pad); ctx.stroke();
+      // x-axis (y=0)
+      const y0 = gridToCanvas(0,0).cy;
+      ctx.beginPath(); ctx.moveTo(pad,y0); ctx.lineTo(px-pad,y0); ctx.stroke();
+
+      // ticks & labels
+      ctx.fillStyle = '#b9c4ff';
+      ctx.font = '12px ui-sans-serif, system-ui, -apple-system';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for(let x=MIN; x<=MAX; x++){
+        const {cx} = gridToCanvas(x,0);
+        ctx.fillText(x.toString(), cx, px - pad + 6);
+      }
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for(let y=MIN; y<=MAX; y++){
+        const {cy} = gridToCanvas(0,y);
+        ctx.fillText(y.toString(), pad - 6, cy);
+      }
+    }
+
+    // draw integer points
+    for(let x=MIN; x<=MAX; x++){
+      for(let y=MIN; y<=MAX; y++){
+        const {cx,cy} = gridToCanvas(x,y);
+        ctx.beginPath();
+        ctx.fillStyle = '#223064';
+        ctx.arc(cx,cy,3,0,Math.PI*2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawBoard(){
+    drawGrid(ctxB);
+    // draw current player's ships
+    const p = state.currentPlayer;
+    const color = (p==="A") ? getComputedStyle(document.documentElement).getPropertyValue('--a').trim() : getComputedStyle(document.documentElement).getPropertyValue('--b').trim();
+    ctxB.fillStyle = color;
+    state.boards[p].forEach(k => {
+      const {x,y} = parseKey(k);
+      const {cx,cy} = gridToCanvas(x,y);
+      ctxB.beginPath(); ctxB.arc(cx,cy,8,0,Math.PI*2); ctxB.fill();
+    });
+
+    // ghost preview if startCell exists during placement
+    if(state.phase==="place" && state.startCell && state.placingIndex < shipLens.length){
+      const len = shipLens[state.placingIndex];
+      const cells = previewCells(state.startCell.x, state.startCell.y, state.orient, state.dir, len);
+      const ok = canPlace(cells, state.currentPlayer);
+      ctxB.globalAlpha = ok ? 0.6 : 0.35;
+      ctxB.fillStyle = ok ? '#7ddc83' : '#ff6b6b';
+      for(const {x,y} of cells){
+        const {cx,cy} = gridToCanvas(x,y);
+        ctxB.beginPath(); ctxB.arc(cx,cy,8,0,Math.PI*2); ctxB.fill();
+      }
+      ctxB.globalAlpha = 1;
+    }
+  }
+
+  function drawAttack(){
+    drawGrid(ctxA);
+    // show hits/misses that current player has made on opponent
+    const p = state.currentPlayer;
+    const opp = other(p);
+    const att = state.attacks[p];
+    att.forEach(k => {
+      const {x,y} = parseKey(k);
+      const {cx,cy} = gridToCanvas(x,y);
+      const isHit = state.boards[opp].has(k);
+      ctxA.beginPath();
+      ctxA.fillStyle = isHit ? getComputedStyle(document.documentElement).getPropertyValue('--good').trim() : getComputedStyle(document.documentElement).getPropertyValue('--bad').trim();
+      ctxA.arc(cx,cy,8,0,Math.PI*2);
+      ctxA.fill();
+    });
+
+    // if revealed: show ships faintly
+    if(state.revealed){
+      for(const P of ["A","B"]){
+        const color = (P==="A") ? getComputedStyle(document.documentElement).getPropertyValue('--a').trim() : getComputedStyle(document.documentElement).getPropertyValue('--b').trim();
+        ctxA.globalAlpha = 0.35;
+        ctxA.fillStyle = color;
+        state.boards[P].forEach(k=>{
+          const {x,y} = parseKey(k);
+          const {cx,cy} = gridToCanvas(x,y);
+          ctxA.beginPath(); ctxA.arc(cx,cy,6,0,Math.PI*2); ctxA.fill();
+        });
+        ctxA.globalAlpha = 1;
+      }
+    }
+  }
+
+  function previewCells(x,y,orient,dir,len){
+    const cells = [];
+    for(let i=0;i<len;i++){
+      const dx = (orient==="H") ? i*dir : 0;
+      const dy = (orient==="V") ? i*dir : 0;
+      cells.push({x:x+dx, y:y+dy});
+    }
+    return cells;
+  }
+
+  function inBounds({x,y}){ return x>=MIN && x<=MAX && y>=MIN && y<=MAX; }
+
+  function canPlace(cells, player){
+    for(const c of cells){
+      if(!inBounds(c)) return false;
+      const k = key(c.x,c.y);
+      if(state.boards[player].has(k)) return false;
+    }
+    return true;
+  }
+
+  function placeShip(cells, player){
+    for(const c of cells){
+      state.boards[player].add(key(c.x,c.y));
+    }
+    state.ships[player].push(cells.map(c=>({...c})));
+  }
+
+  function autoPlaceFor(player){
+    // simple random placement with retries
+    const targetLens = [...shipLens];
+    // clear existing first
+    state.boards[player] = new Set();
+    state.ships[player] = [];
+    for(const len of targetLens){
+      let placed = false, guard=0;
+      while(!placed && guard<500){
+        guard++;
+        const orient = Math.random()<0.5 ? "H" : "V";
+        const dir = Math.random()<0.5 ? 1 : -1;
+        const x = MIN + Math.floor(Math.random()*SIZE);
+        const y = MIN + Math.floor(Math.random()*SIZE);
+        const cells = previewCells(x,y,orient,dir,len);
+        if(canPlace(cells, player)){ placeShip(cells, player); placed=true; }
+      }
+      if(!placed) return false;
+    }
+    return true;
+  }
+
+  function finishPlacementFor(player){
+    if(state.ships[player].length !== shipLens.length){
+      const remaining = shipLens.slice(state.ships[player].length).join(', ');
+      alert(`아직 모두 배치되지 않았어요! 남은 길이: ${remaining}`);
+      return;
+    }
+    // switch or move to attack phase
+    if(player==="A"){
+      state.currentPlayer = "B";
+      state.placingIndex = 0;
+      state.startCell = null;
+      placePlayer.textContent = state.currentPlayer;
+      turnLabel.textContent = "B 선수";
+      phasePill.innerHTML = '배치 단계 - <b id="turnLabel">B 선수</b> 차례';
+      nextLen.textContent = shipLens[state.placingIndex];
+      // hide current view (clear board canvas) to avoid peeking
+      ctxB.clearRect(0,0,px,px);
+      drawBoard();
+      drawAttack();
+      alert("A 선수 배치 완료! 이제 B 선수가 배치합니다. 화면을 건네주세요.");
+    }else{
+      // both placed
+      state.phase = "attack";
+      state.currentPlayer = "A"; // A starts by default
+      turnLabel.textContent = "A 선수";
+      phasePill.textContent = "공격 단계";
+      placeHelp.textContent = "공격 단계에서는 배치판이 숨겨집니다.";
+      attackNotice.innerHTML = "🎯 공격 단계 시작! <b>A 선수</b>부터 10번씩 번갈아 공격합니다.";
+      // lock placement buttons
+      placeBtn.disabled = true; undoBtn.disabled = true; autoBtn.disabled = true; doneBtn.disabled = true;
+      // hide D‑pad in attack phase
+      padWrap.style.display = 'none';
+      // show XY controls
+      xyControls.style.display = '';
+      state.startCell = null;
+      // Avoid peeking: clear board
+      ctxB.clearRect(0,0,px,px);
+      drawAttack();
+      spawnXYButtons();
+    }
+  }
+
+  function spawnXYButtons(){
+    xStrip.innerHTML = '<div class="lab">x</div>';
+    yStrip.innerHTML = '<div class="lab">y</div>';
+    for(let v=MIN; v<=MAX; v++){
+      const bx = document.createElement('button');
+      bx.textContent = v;
+      bx.dataset.v = v;
+      bx.addEventListener('click', ()=>{
+        Array.from(xStrip.querySelectorAll('button')).forEach(b=>b.classList.remove('sel'));
+        bx.classList.add('sel');
+        xySel.x = v;
+      });
+      xStrip.appendChild(bx);
+
+      const by = document.createElement('button');
+      by.textContent = v;
+      by.dataset.v = v;
+      by.addEventListener('click', ()=>{
+        Array.from(yStrip.querySelectorAll('button')).forEach(b=>b.classList.remove('sel'));
+        by.classList.add('sel');
+        xySel.y = v;
+      });
+      yStrip.appendChild(by);
+    }
+  }
+
+  const xySel = {x:null,y:null};
+
+  function appendLog(text){
+    const p = document.createElement('div');
+    p.innerHTML = text;
+    log.prepend(p);
+  }
+
+  function checkEnd(){
+    if(state.turnsTaken.A>=TOTAL_TURNS_EACH && state.turnsTaken.B>=TOTAL_TURNS_EACH){
+      state.phase = "done";
+      const a = state.hits.A, b = state.hits.B;
+      let msg = `게임 종료! A:${a}점 / B:${b}점 → `;
+      if(a>b) msg += "<b>A 선수 승리!</b>";
+      else if(b>a) msg += "<b>B 선수 승리!</b>";
+      else msg += "<b>무승부!</b>";
+      appendLog(`<b>${msg}</b>`);
+      alert(msg.replace(/<[^>]*>?/gm,''));
+      // Enable reveal button only now
+      revealBtn.disabled = false;
+      document.getElementById('attackNotice').innerHTML += " ｜ 이제 <b>판 공개</b> 버튼을 눌러 배치 결과를 확인할 수 있어요.";
+    }
+  }
+
+  // --- Event wiring ---
+  // Placement orientation/dir toggles
+  orientSeg.querySelectorAll('button').forEach(btn=>btn.addEventListener('click', ()=>{
+    orientSeg.querySelectorAll('button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    state.orient = btn.dataset.v;
+    drawBoard();
+  }));
+  dirSeg.querySelectorAll('button').forEach(btn=>btn.addEventListener('click', ()=>{
+    dirSeg.querySelectorAll('button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    state.dir = parseInt(btn.dataset.v,10);
+    drawBoard();
+  }));
+
+  // Pointer helpers
+  function pickCellFromPoint(clientX, clientY){
+    const rect = board.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const {cell} = gridToCanvas(0,0);
+    let gx = Math.round((x - pad)/cell) + MIN;
+    let gy = MAX - Math.round((y - pad)/cell);
+    gx = Math.max(MIN, Math.min(MAX, gx));
+    gy = Math.max(MIN, Math.min(MAX, gy));
+    return {x:gx, y:gy};
+  }
+
+  // Mouse click
+  board.addEventListener('click', (ev)=>{
+    if(state.phase!=="place") return;
+    state.startCell = pickCellFromPoint(ev.clientX, ev.clientY);
+    board.focus();
+    drawBoard();
+  });
+
+  // Touch support
+  board.addEventListener('touchstart', (ev)=>{
+    if(state.phase!=="place") return;
+    if(ev.touches.length>0){
+      const t = ev.touches[0];
+      state.startCell = pickCellFromPoint(t.clientX, t.clientY);
+      board.focus();
+      drawBoard();
+    }
+    ev.preventDefault();
+  }, {passive:false});
+
+  // Keyboard (desktop convenience)
+  board.addEventListener('keydown', (ev)=>{
+    if(state.phase!=="place") return;
+    if(!state.startCell) return;
+    let used = false;
+    if(ev.key==="ArrowLeft"){ state.startCell.x = Math.max(MIN, state.startCell.x - 1); used = true; }
+    if(ev.key==="ArrowRight"){ state.startCell.x = Math.min(MAX, state.startCell.x + 1); used = true; }
+    if(ev.key==="ArrowUp"){ state.startCell.y = Math.min(MAX, state.startCell.y + 1); used = true; }
+    if(ev.key==="ArrowDown"){ state.startCell.y = Math.max(MIN, state.startCell.y - 1); used = true; }
+    if(ev.key==="Enter"){ placeBtn.click(); used = true; }
+    if(used){ ev.preventDefault(); drawBoard(); }
+  });
+
+  // D‑pad actions
+  function nudge(dx, dy){
+    if(state.phase!=="place") return;
+    if(!state.startCell) state.startCell = {x:0,y:0};
+    state.startCell.x = Math.max(MIN, Math.min(MAX, state.startCell.x + dx));
+    state.startCell.y = Math.max(MIN, Math.min(MAX, state.startCell.y + dy));
+    drawBoard();
+  }
+  padUp.addEventListener('click', ()=>nudge(0, +1));
+  padDown.addEventListener('click', ()=>nudge(0, -1));
+  padLeft.addEventListener('click', ()=>nudge(-1, 0));
+  padRight.addEventListener('click', ()=>nudge(+1, 0));
+  padPlace.addEventListener('click', ()=>placeBtn.click());
+  padRotate.addEventListener('click', ()=>{
+    // toggle orient
+    state.orient = (state.orient==="H") ? "V" : "H";
+    Array.from(orientSeg.querySelectorAll('button')).forEach(b=>b.classList.toggle('active', b.dataset.v===state.orient));
+    drawBoard();
+  });
+  padDir.addEventListener('click', ()=>{
+    state.dir = (state.dir===1) ? -1 : 1;
+    Array.from(dirSeg.querySelectorAll('button')).forEach(b=>b.classList.toggle('active', parseInt(b.dataset.v,10)===state.dir));
+    drawBoard();
+  });
+  padUndo.addEventListener('click', ()=>undoBtn.click());
+  padAuto.addEventListener('click', ()=>autoBtn.click());
+  padDone.addEventListener('click', ()=>doneBtn.click());
+
+  // Show/hide D‑pad based on phase
+  function syncPad(){
+    padWrap.style.display = (state.phase==="place") ? "" : "none";
+  }
+
+  placeBtn.addEventListener('click', ()=>{
+    if(state.phase!=="place") return;
+    if(state.startCell==null){ alert("배치할 시작 좌표를 판에서 터치/클릭하세요!"); return; }
+    const len = shipLens[state.placingIndex];
+    const cells = previewCells(state.startCell.x, state.startCell.y, state.orient, state.dir, len);
+    if(!canPlace(cells, state.currentPlayer)){
+      alert("배치 불가! 겹치거나 범위를 벗어납니다.");
+      return;
+    }
+    placeShip(cells, state.currentPlayer);
+    state.placingIndex++;
+    state.startCell = null;
+    if(state.placingIndex < shipLens.length){
+      nextLen.textContent = shipLens[state.placingIndex];
+    }else{
+      nextLen.textContent = "-";
+      alert(`${state.currentPlayer} 선수: 전투함 5척 배치 완료! '배치 완료'를 눌러 주세요.`);
+    }
+    drawBoard();
+  });
+
+  undoBtn.addEventListener('click', ()=>{
+    if(state.phase!=="place") return;
+    if(state.placingIndex===0) return;
+    const p = state.currentPlayer;
+    const last = state.ships[p].pop();
+    for(const c of last){ state.boards[p].delete(key(c.x,c.y)); }
+    state.placingIndex--;
+    nextLen.textContent = shipLens[state.placingIndex];
+    drawBoard();
+  });
+
+  autoBtn.addEventListener('click', ()=>{
+    if(state.phase!=="place") return;
+    const p = state.currentPlayer;
+    if(autoPlaceFor(p)){
+      state.placingIndex = shipLens.length;
+      nextLen.textContent = "-";
+      drawBoard();
+      alert(`${p} 선수 자동 배치 완료! '배치 완료'를 눌러 주세요.`);
+    }else{
+      alert("자동 배치 실패. 다시 시도하세요.");
+    }
+  });
+
+  doneBtn.addEventListener('click', ()=>{
+    if(state.phase!=="place") return;
+    finishPlacementFor(state.currentPlayer);
+    syncPad();
+  });
+
+  // Attack actions
+  fireBtn.addEventListener('click', ()=>{
+    if(state.phase!=="attack") return;
+    const p = state.currentPlayer;
+    const opp = other(p);
+    if(state.turnsTaken[p] >= TOTAL_TURNS_EACH){
+      alert(`${p} 선수는 이미 ${TOTAL_TURNS_EACH}번 공격했습니다.`); return;
+    }
+    if(xySel.x==null || xySel.y==null){
+      alert("x, y를 선택하세요!"); return;
+    }
+    const k = key(xySel.x, xySel.y);
+    if(state.attacks[p].has(k)){ alert("이미 공격한 좌표입니다! 다른 좌표를 선택하세요."); return; }
+    state.attacks[p].add(k);
+    const isHit = state.boards[opp].has(k);
+    if(isHit){
+      state.hits[p]++;
+      appendLog(`<b>${p}</b> 명중! (${xySel.x}, ${xySel.y}) → ${p} 점수: ${state.hits[p]}`);
+    }else{
+      appendLog(`<b>${p}</b> 빗나감. (${xySel.x}, ${xySel.y})`);
+    }
+    state.turnsTaken[p]++;
+    drawAttack();
+
+    // switch turn or end
+    checkEnd();
+    if(state.phase!=="done"){
+      state.currentPlayer = other(state.currentPlayer);
+      turnLabel.textContent = (state.currentPlayer==="A") ? "A 선수" : "B 선수";
+      phasePill.textContent = "공격 단계";
+      attackNotice.innerHTML = `🎯 <b>${state.currentPlayer} 선수</b> 차례입니다.`;
+      Array.from(xStrip.querySelectorAll('button')).forEach(b=>b.classList.remove('sel'));
+      Array.from(yStrip.querySelectorAll('button')).forEach(b=>b.classList.remove('sel'));
+      xySel.x = xySel.y = null;
+      drawAttack();
+    }
+  });
+
+  revealBtn.addEventListener('click', ()=>{
+    if(state.phase!=="done") return;
+    state.revealed = true;
+    drawAttack();
+  });
+
+  resetBtn.addEventListener('click', ()=>{ if(confirm("모든 진행 상황을 초기화할까요?")) location.reload(); });
+
+  // Initial draw & UI
+  drawBoard();
+  drawAttack();
+  spawnXYButtons();
+  xyControls.style.display = 'none';
+  // Show D‑pad initially (mobile breakpoint handled by CSS, but desktop can also use it)
+  padWrap.style.display = '';
+})();
+</script>
+</body>
+</html>
